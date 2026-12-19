@@ -40,6 +40,8 @@ main{display:grid;grid-template-columns:250px 1fr 270px;gap:12px;padding:12px;he
 ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
 .ok{color:var(--ok);font-size:14px}
 .stat{font-size:14px}
+#roombar{position:absolute;left:10px;top:8px;z-index:2;display:flex;gap:6px;align-items:center;background:#fffe;border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:13px}
+#roombar input{width:70px;padding:4px 6px}
 #hintbar{position:absolute;left:10px;bottom:8px;font-size:12px;color:#6b6659;pointer-events:none;background:#fffa;padding:2px 8px;border-radius:6px}
 @media (max-width:860px){
  main{grid-template-columns:1fr;height:auto}
@@ -65,12 +67,6 @@ ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
 
 <main>
   <section id="left" class="panel">
-    <h2>Raum (cm)</h2>
-    <div class="row">
-      <label>Breite<input type="number" id="rw" min="100" max="2000" step="10"></label>
-      <label>Länge<input type="number" id="rl" min="100" max="2000" step="10"></label>
-    </div>
-
     <h2>Tür &amp; Fenster</h2>
     <div class="row">
       <button id="addDoor">+ Tür</button>
@@ -94,6 +90,7 @@ ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
   </section>
 
   <section id="stage">
+    <div id="roombar">📐 Raum <input type="number" id="rw" min="100" max="2000" step="10" aria-label="Breite in cm"> × <input type="number" id="rl" min="100" max="2000" step="10" aria-label="Länge in cm"> cm</div>
     <svg id="svg" font-family="system-ui,-apple-system,Segoe UI,sans-serif"></svg>
     <div id="hintbar">Ziehen = verschieben · R = drehen · Entf = löschen</div>
   </section>
