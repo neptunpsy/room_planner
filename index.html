@@ -28,7 +28,7 @@ label.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14p
 #tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .tab.active{background:var(--ink);color:#fff;border-color:var(--ink)}
 .spacer{flex:1}
-main{display:grid;grid-template-columns:250px 1fr 270px;gap:12px;padding:12px;height:calc(100vh - 58px)}
+main{display:grid;grid-template-columns:270px 1fr 270px;gap:12px;padding:12px;height:calc(100vh - 58px)}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;overflow:auto}
 #stage{position:relative;background:#e9e4d8;border-radius:12px;border:1px solid var(--line);min-height:320px}
 #svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default}
@@ -51,6 +51,11 @@ ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
 #hintbar{position:absolute;left:10px;bottom:8px;font-size:12px;color:#6b6659;pointer-events:none;background:#fffa;padding:2px 8px;border-radius:6px}
 #sunbar{position:absolute;left:10px;bottom:34px;z-index:2;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;background:#fffe;border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:13px;max-width:calc(100% - 20px)}
 #sunbar[hidden]{display:none}
+.nudge{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1fr;gap:6px}
+.nudge button{padding:6px 0}
+#hintbar{max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.presets{grid-template-columns:repeat(2,minmax(0,1fr))}
+.presets button{min-width:0;padding:6px;font-size:12px}
 #sClose{display:none}
 #v3{position:absolute;inset:0;border-radius:12px;overflow:hidden}
 #v3[hidden]{display:none}
@@ -110,6 +115,8 @@ ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
     <label class="chk"><input type="checkbox" id="oSnap" checked> Einrasten (Raster &amp; Wand)</label>
     <label class="chk"><input type="checkbox" id="oDims" checked> Namen &amp; Maße zeigen</label>
     <label class="chk"><input type="checkbox" id="oLight" checked> ☀️ Tageslicht zeigen</label>
+    <label>Vergleich mit Variante<select id="oGhost"></select></label>
+    <p class="hint">Zeigt die Möbel einer anderen Variante als lila gestrichelte Umrisse über dem Plan.</p>
     </div>
 
     <div id="paneSet" hidden>
@@ -134,12 +141,12 @@ ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
   </section>
 
   <section id="stage">
-    <div id="roombar">📐 Raum <input type="number" id="rw" min="100" max="2000" step="10" aria-label="Breite in cm"> × <input type="number" id="rl" min="100" max="2000" step="10" aria-label="Länge in cm"> cm <button id="bGear" title="Einstellungen">⚙</button> <button id="bMeasure" title="Zwei Punkte antippen, um den Abstand zu messen">📏 Messen</button> <button id="bView" title="Zwischen Plan und 3D wechseln">🧊 3D</button>
+    <div id="roombar">📐 Raum <input type="number" id="rw" min="100" max="2000" step="10" aria-label="Breite in cm"> × <input type="number" id="rl" min="100" max="2000" step="10" aria-label="Länge in cm"> cm <button id="bGear" title="Einstellungen">⚙</button> <button id="bMeasure" title="Zwei Punkte antippen, um den Abstand zu messen">📏 Messen</button> <button id="bMulti" title="Mehrere Möbel auswählen (am Handy statt Shift)">☑ Mehrfach</button> <button id="bFit" title="Ganzen Raum zeigen">⤢ Alles</button> <button id="bView" title="Zwischen Plan und 3D wechseln">🧊 3D</button>
     <span id="v3ctl" hidden><button data-cam="top">⬇ Oben</button> <button data-cam="iso">◢ Schräg</button> <button data-cam="door">🚪 Tür</button> <label class="chk" style="display:inline-flex;margin:0;font-size:13px"><input type="checkbox" id="v3wall" checked> Wände durchsichtig</label></span></div>
     <svg id="svg" font-family="system-ui,-apple-system,Segoe UI,sans-serif"></svg>
     <div id="v3" hidden></div>
     <div id="sunbar">☀️ <input type="range" id="sTime" min="5" max="21" step="0.25" aria-label="Uhrzeit"> <b id="sTimeL"></b> <select id="sSeason" aria-label="Jahreszeit"><option value="-20">Winter</option><option value="0">Frühling/Herbst</option><option value="20">Sommer</option></select> <span id="sunL" class="hint" style="margin:0"></span></div>
-    <div id="hintbar">Ziehen = verschieben · R = drehen · Entf = löschen</div>
+    <div id="hintbar">Ziehen = verschieben · Shift = mehrere · Rad = Zoom</div>
   </section>
 
   <section id="right" class="panel">
@@ -201,6 +208,10 @@ let S = load() || defaultState();
 ensureSet();
 let sel = null, drag = null, hist = [];
 let measOn = false, meas = null;
+let grp = new Set(), multiOn = false, view = null, band = null, nudgeStep = 5, ghost = -1, lastNudge = 0;
+function selIds() { return (sel && grp.has(sel)) ? [...grp] : (sel ? [sel] : []); }
+function selFurn() { const ids = new Set(selIds()); return cur().items.filter(i => i.kind === 'furn' && ids.has(i.id)); }
+const isSel = id => selIds().includes(id);
 const opt = {snap:true, dims:true, light:true};
 const cur = () => S.variants[clamp(S.cur, 0, S.variants.length - 1)];
 const getSel = () => cur().items.find(i => i.id === sel);
@@ -445,7 +456,7 @@ function analyze() {
 function drawSvg(noSel) {
   if (view3) update3d();
   const W = S.room.w, L = S.room.l, P = 70, v = cur(), a = analyze();
-  svg.setAttribute('viewBox', `${-P} ${-P} ${W + 2*P} ${L + 2*P}`);
+  { const vb = curVB(); svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }
   let h = `<defs>
     <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd23f" stop-opacity=".28"/><stop offset="1" stop-color="#ffd23f" stop-opacity="0"/></linearGradient>
     <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#0000001a" stroke-width="1"/></pattern>
@@ -476,9 +487,13 @@ function drawSvg(noSel) {
     }
     h += `</g>`;
     if (it.ok) h += `<g pointer-events="none"><circle cx="${r.x + r.w - 9}" cy="${r.y + 9}" r="8" fill="#2a9d8f"/><text x="${r.x + r.w - 9}" y="${r.y + 13}" text-anchor="middle" font-size="12" fill="#fff">✓</text></g>`;
-    if (!noSel && sel === it.id) h += `<rect x="${r.x-4}" y="${r.y-4}" width="${r.w+8}" height="${r.h+8}" rx="7" fill="none" stroke="#1d70f5" stroke-width="2.5" stroke-dasharray="7 5" pointer-events="none"/>`;
+    if (!noSel && isSel(it.id)) h += `<rect x="${r.x-4}" y="${r.y-4}" width="${r.w+8}" height="${r.h+8}" rx="7" fill="none" stroke="#1d70f5" stroke-width="2.5" stroke-dasharray="7 5" pointer-events="none"/>`;
   }
 
+  if (ghost >= 0 && ghost !== S.cur && S.variants[ghost]) for (const it of S.variants[ghost].items) if (it.kind === 'furn') {
+    const r = rect(it);
+    h += `<g pointer-events="none"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4" fill="#7b2cbf" fill-opacity=".07" stroke="#7b2cbf" stroke-width="2" stroke-dasharray="3 4"/><text x="${r.x + 4}" y="${r.y + 12}" font-size="10" fill="#7b2cbf">${esc(it.name)}</text></g>`;
+  }
   h += `<rect x="0" y="0" width="${W}" height="${L}" fill="none" stroke="#2b2d42" stroke-width="10" pointer-events="none"/>`;
 
   for (const it of v.items) {
@@ -525,6 +540,7 @@ function drawSvg(noSel) {
     }
     h += `</g>`;
   }
+  if (band && band.moved) h += `<rect x="${Math.min(band.x0, band.x1)}" y="${Math.min(band.y0, band.y1)}" width="${Math.abs(band.x1 - band.x0)}" height="${Math.abs(band.y1 - band.y0)}" fill="#1d70f5" fill-opacity=".1" stroke="#1d70f5" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>`;
   svg.innerHTML = h;
 }
 
@@ -535,9 +551,13 @@ function renderTabs() {
   h += `<button data-va="dup" title="Aktuelle Variante kopieren">+ Kopie</button><button data-va="new" title="Leere Variante">+ Leer</button><button data-va="ren" title="Umbenennen">✎</button>`;
   if (S.variants.length > 1) h += `<button data-va="del" class="danger" title="Variante löschen">🗑</button>`;
   $('tabs').innerHTML = h;
+  if (ghost === S.cur || ghost >= S.variants.length) ghost = -1;
+  $('oGhost').innerHTML = '<option value="-1">aus</option>' + S.variants.map((v, i) => i === S.cur ? '' : `<option value="${i}" ${i === ghost ? 'selected' : ''}>${esc(v.name)}</option>`).join('');
 }
 function renderProps() {
   const it = sel && getSel(), el = $('props');
+  const gs = selFurn();
+  if (gs.length > 1) { el.innerHTML = groupPanel(gs); return; }
   if (!it) { el.innerHTML = '<p class="hint">Tippe ein Möbelstück, eine Tür oder ein Fenster an, um es zu bearbeiten.<br><br>Türen und Fenster kannst du entlang der Wände ziehen. Die rote Fläche zeigt, wie weit die Tür aufschwingt.</p>'; return; }
   if (it.kind === 'furn') {
     const r = rect(it), W = S.room.w, L = S.room.l;
@@ -549,12 +569,14 @@ function renderProps() {
       <label class="chk"><input type="checkbox" data-f="free" ${it.free ? 'checked' : ''}> Kollision ignorieren (z. B. Teppich)</label>
       <label class="chk"><input type="checkbox" data-f="ok" ${it.ok ? 'checked' : ''}> Ausnahme: Warnungen ignorieren (z. B. Regal mit Lücken)</label>
       <div class="row"><button data-a="rot">↻ Drehen</button><button data-a="dup">Duplizieren</button><button data-a="del" class="danger">Löschen</button></div>
+      ${nudgePad()}
       <p class="hint">Abstand zur Wand:<br>links ${round(r.x)} · rechts ${round(W - r.x - r.w)} · oben ${round(r.y)} · unten ${round(L - r.y - r.h)} cm<br>Dicke Linie = Vorderseite</p>`;
   } else {
     el.innerHTML = `<h2>${{door: 'Tür', window: 'Fenster', socket: 'Steckdose'}[it.kind]}</h2>
       ${it.kind === 'socket' ? '' : `<label>Breite (cm)<input type="number" data-f="len" value="${it.len}" min="30"></label>`}
       ${it.kind === 'window' ? `<div class="row"><label>Brüstung (cm)<input type="number" data-f="sill" value="${it.sill != null ? it.sill : S.settings.sill}" min="0"></label><label>Höhe (cm)<input type="number" data-f="wh" value="${it.wh != null ? it.wh : S.settings.wh}" min="20"></label></div>` : ''}
       <div class="row">${it.kind === 'door' ? '<button data-a="hinge">⇄ Scharnier</button>' : ''}<button data-a="del" class="danger">Löschen</button></div>
+      ${nudgePad()}
       <p class="hint">Zum Verschieben an der Wand ziehen. Du kannst es auch an eine andere Wand ziehen.</p>`;
   }
 }
@@ -623,6 +645,8 @@ $('props').addEventListener('click', e => {
   const it = getSel(); if (!it) return; doAction(b.dataset.a, it);
 });
 function doAction(a, it) {
+  if (selFurn().length > 1 && (a === 'rot' || a === 'dup' || a === 'del')) a = 'g' + a;
+  if (a[0] === 'g') return groupAction(a);
   push();
   if (a === 'rot') rotate(it);
   else if (a === 'hinge') it.hinge = !it.hinge;
@@ -686,12 +710,12 @@ $('file').onchange = e => {
   rd.readAsText(f); e.target.value = '';
 };
 $('bPng').onclick = () => {
-  const keep = sel; sel = null; drawSvg(true);
+  const keep = sel, keepView = view; sel = null; view = null; drawSvg(true);
   const vb = svg.viewBox.baseVal, sc = 3;
   const c = svg.cloneNode(true);
   c.setAttribute('width', vb.width * sc); c.setAttribute('height', vb.height * sc); c.removeAttribute('style');
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)], {type:'image/svg+xml;charset=utf-8'}));
-  sel = keep; drawSvg();
+  sel = keep; view = keepView; drawSvg();
   const img = new Image();
   img.onload = () => {
     const cv = document.createElement('canvas'); cv.width = vb.width * sc; cv.height = vb.height * sc;
@@ -714,40 +738,159 @@ function setMeasure(on) {
   measOn = on; meas = null; drag = null;
   $('bMeasure').classList.toggle('on', on);
   svg.classList.toggle('meas', on);
-  $('hintbar').textContent = on ? 'Messen: Punkt A, dann Punkt B antippen (rastet an Kanten ein) · Esc = beenden' : 'Ziehen = verschieben · R = drehen · Entf = löschen';
+  $('hintbar').textContent = on ? 'Messen: Punkt A, dann Punkt B antippen (rastet an Kanten ein) · Esc = beenden' : 'Ziehen = verschieben · Shift = mehrere · Rad = Zoom';
   drawSvg();
 }
 $('bMeasure').onclick = () => setMeasure(!measOn);
 
-/* ---------- Ziehen mit Maus / Finger ---------- */
-function pt(e) {
-  const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
-  const r = p.matrixTransform(svg.getScreenCTM().inverse()); return {x:r.x, y:r.y};
+/* ---------- Ziehen, Mehrfachauswahl, Zoom ---------- */
+const ptrs = new Map();   // aktive Finger bzw. Maus (Bildschirm-Koordinaten)
+let pinch = null, pan = null, measTap = null;
+function ptc(cx, cy) { const p = svg.createSVGPoint(); p.x = cx; p.y = cy; const r = p.matrixTransform(svg.getScreenCTM().inverse()); return {x: r.x, y: r.y}; }
+function pt(e) { return ptc(e.clientX, e.clientY); }
+
+function baseVB() { const P = 70; return {x: -P, y: -P, w: S.room.w + 2 * P, h: S.room.l + 2 * P}; }
+function curVB() {
+  if (view && (view.rw !== S.room.w || view.rl !== S.room.l)) view = null;
+  return view || baseVB();
 }
+function setVB(x, y, w) {
+  const b = baseVB(); w = clamp(w, b.w / 10, b.w * 1.6); const h = w * b.h / b.w;
+  x = clamp(x, b.x - b.w * .5, b.x + b.w * 1.5 - w); y = clamp(y, b.y - b.h * .5, b.y + b.h * 1.5 - h);
+  view = {x, y, w, h, rw: S.room.w, rl: S.room.l};
+  svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+}
+function zoomAt(f, p) { // p bleibt dabei an derselben Stelle auf dem Bildschirm
+  const v = curVB(), b = baseVB(), w = clamp(v.w / f, b.w / 10, b.w * 1.6), k = v.w / w;
+  setVB(p.x - (p.x - v.x) / k, p.y - (p.y - v.y) / k, w);
+}
+
+function snapPos(nx, ny, w, h, mv) { // Magnet: Waende und Kanten anderer Moebel (10 cm), sonst 5-cm-Raster
+  const W = S.room.w, L = S.room.l, T = 10;
+  const others = cur().items.filter(i => i.kind === 'furn' && !mv.has(i.id)).map(rect);
+  const best = (raw, c) => { let b = null, bd = T; for (const v of c) { const d = Math.abs(v - raw); if (d < bd) { bd = d; b = v; } } return b; };
+  const cx = [0, W - w], cy = [0, L - h];
+  for (const o of others) {
+    if (nx < o.x + o.w + 30 && nx + w > o.x - 30) cy.push(o.y - h, o.y + o.h, o.y, o.y + o.h - h);
+    if (ny < o.y + o.h + 30 && ny + h > o.y - 30) cx.push(o.x - w, o.x + o.w, o.x, o.x + o.w - w);
+  }
+  const bx = best(nx, cx), by = best(ny, cy);
+  return {x: bx != null ? bx : Math.round(nx / 5) * 5, y: by != null ? by : Math.round(ny / 5) * 5};
+}
+
+function nudgePad() {
+  const o = [1, 5, 10].map(s => `<option value="${s}" ${s === nudgeStep ? 'selected' : ''}>${s} cm</option>`).join('');
+  return `<h2>Fein schieben</h2><div class="nudge"><select id="nStep" aria-label="Schrittweite">${o}</select><button data-n="l" aria-label="links">◀</button><button data-n="u" aria-label="hoch">▲</button><button data-n="d" aria-label="runter">▼</button><button data-n="r" aria-label="rechts">▶</button></div>`;
+}
+function groupPanel(gs) {
+  return `<h2>Auswahl</h2><p class="hint" style="margin-top:0"><b>${gs.length} Möbel ausgewählt:</b> ${gs.map(g => esc(g.name)).join(', ')}</p>
+    <div class="row"><button data-a="grot">↻ Drehen</button><button data-a="gdup">Duplizieren</button><button data-a="gdel" class="danger">Löschen</button></div>
+    <label class="chk"><input type="checkbox" data-g="ok" ${gs.every(g => g.ok) ? 'checked' : ''}> Ausnahme für alle: Warnungen ignorieren</label>
+    <button data-a="gclr" style="width:100%;margin-top:6px">Auswahl aufheben</button>${nudgePad()}`;
+}
+function groupAction(a) {
+  const gs = selFurn(); if (!gs.length) return;
+  if (a === 'gclr') { grp.clear(); sel = null; render(); return; }
+  push();
+  if (a === 'gdel') { const ids = new Set(gs.map(g => g.id)); cur().items = cur().items.filter(i => !ids.has(i.id)); grp.clear(); sel = null; }
+  else if (a === 'gdup') {
+    const ng = [];
+    for (const g of gs) { const c = JSON.parse(JSON.stringify(g)); c.id = uid(); c.x += 20; c.y += 20; cur().items.push(c); ng.push(c.id); }
+    grp = new Set(ng); sel = ng[ng.length - 1];
+  } else if (a === 'grot') { // um die Mitte der Gruppe drehen
+    const rs = gs.map(rect), x0 = Math.min(...rs.map(r => r.x)), x1 = Math.max(...rs.map(r => r.x + r.w)), y0 = Math.min(...rs.map(r => r.y)), y1 = Math.max(...rs.map(r => r.y + r.h));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    for (const g of gs) {
+      const r = rect(g), mx = r.x + r.w / 2 - cx, my = r.y + r.h / 2 - cy;
+      g.rot = (g.rot + 90) % 360; const n = rect(g);
+      g.x = round(cx - my - n.w / 2); g.y = round(cy + mx - n.h / 2);
+    }
+  }
+  commit();
+}
+function nudge(dx, dy) {
+  const it = getSel(); if (!it) return;
+  if (Date.now() - lastNudge > 800) push();
+  lastNudge = Date.now();
+  const gs = selFurn();
+  if (gs.length > 1) for (const g of gs) { g.x += dx; g.y += dy; }
+  else if (it.kind === 'furn') { it.x += dx; it.y += dy; }
+  else it.off += dx + dy;
+  fixWalls(); commit();
+}
+function finishBand() {
+  if (!band.moved) { sel = null; grp.clear(); return; }
+  const x0 = Math.min(band.x0, band.x1), x1 = Math.max(band.x0, band.x1), y0 = Math.min(band.y0, band.y1), y1 = Math.max(band.y0, band.y1);
+  const ids = new Set(cur().items.filter(i => i.kind === 'furn' && ov(rect(i), {x: x0, y: y0, w: x1 - x0, h: y1 - y0})).map(i => i.id));
+  for (const id of selIds()) ids.add(id);
+  const list = [...ids].filter(id => cur().items.some(i => i.id === id && i.kind === 'furn'));
+  if (list.length > 1) { grp = new Set(list); sel = list[list.length - 1]; } else { grp.clear(); sel = list[0] || null; }
+}
+
+svg.addEventListener('contextmenu', e => e.preventDefault());
+svg.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-clamp(e.deltaY, -200, 200) * .0015), pt(e)); }, {passive: false});
+
 svg.addEventListener('pointerdown', e => {
-  if (measOn) { const p = mSnap(pt(e)); meas = (!meas || meas.b) ? {a: p, b: null, c: p} : {a: meas.a, b: p}; drawSvg(); return; }
-  const g = e.target.closest('[data-id]');
-  if (!g) { sel = null; drawSvg(); renderProps(); return; }
-  sel = g.dataset.id; const it = getSel(); if (!it) return;
-  const p = pt(e);
-  drag = {it, snap:JSON.stringify(S), moved:false, sx:p.x, sy:p.y, ox:p.x - (it.x || 0), oy:p.y - (it.y || 0)};
-  svg.setPointerCapture(e.pointerId); drawSvg(); renderProps();
+  ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+  if (ptrs.size === 2) { // zweiter Finger: zoomen und verschieben
+    if (drag && drag.moved) save();
+    drag = null; pan = null; band = null; if (measTap) measTap.ok = false;
+    const [a, b] = [...ptrs.values()];
+    pinch = {d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2};
+    drawSvg(); return;
+  }
+  if (ptrs.size > 2) return;
+  if (measOn) { measTap = {x: e.clientX, y: e.clientY, ok: true}; return; }
+  const p = pt(e), g = e.target.closest('[data-id]'), multi = e.shiftKey || e.ctrlKey || e.metaKey || multiOn;
+  if (e.pointerType === 'mouse' && e.button !== 0) { pan = {cx: e.clientX, cy: e.clientY, p0: p, moved: false, keep: true}; return; }
+  if (!g) { // Hintergrund: Rahmen aufziehen (Mehrfach) oder Plan verschieben
+    if (multi) band = {x0: p.x, y0: p.y, x1: p.x, y1: p.y, moved: false};
+    else pan = {cx: e.clientX, cy: e.clientY, p0: p, moved: false};
+    return;
+  }
+  const it = cur().items.find(i => i.id === g.dataset.id); if (!it) return;
+  const gsz = selFurn().length, inG = gsz > 1 && grp.has(it.id);
+  if (multi && it.kind === 'furn') {
+    if (gsz > 1) { if (inG) { grp.delete(it.id); if (sel === it.id) sel = [...grp].pop() || null; } else { grp.add(it.id); sel = it.id; } }
+    else { const old = getSel(); if (old && old.id === it.id) sel = null; else { grp = new Set(old && old.kind === 'furn' ? [old.id, it.id] : [it.id]); sel = it.id; } }
+  } else if (gsz > 1 && inG) sel = it.id;
+  else { grp.clear(); sel = it.id; }
+  if (!selIds().includes(it.id)) { drawSvg(); renderProps(); return; }
+  const mv = it.kind === 'furn' ? selFurn() : [];
+  drag = {it, items: mv.map(m => { const r = rect(m); return {m, x0: m.x, y0: m.y, w: r.w, h: r.h}; }), snap: JSON.stringify(S), moved: false, sx: p.x, sy: p.y, ox: p.x - (it.x || 0), oy: p.y - (it.y || 0)};
+  drawSvg(); renderProps();
 });
+
 svg.addEventListener('pointermove', e => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pinch && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (d > 0 && pinch.d > 0) {
+      const q = ptc(pinch.mx, pinch.my); zoomAt(d / pinch.d, q);
+      const q2 = ptc(mx, my), v = curVB(); setVB(v.x + (q.x - q2.x), v.y + (q.y - q2.y), v.w);
+    }
+    pinch.d = d; pinch.mx = mx; pinch.my = my; return;
+  }
   if (measOn) { if (meas && !meas.b) { meas.c = mSnap(pt(e)); drawSvg(); } return; }
+  if (pan) {
+    if (!pan.moved && Math.hypot(e.clientX - pan.cx, e.clientY - pan.cy) < 5) return;
+    pan.moved = true; const q = pt(e), v = curVB(); setVB(v.x + (pan.p0.x - q.x), v.y + (pan.p0.y - q.y), v.w); return;
+  }
+  if (band) { const q = pt(e); band.x1 = q.x; band.y1 = q.y; if (Math.hypot(q.x - band.x0, q.y - band.y0) > 6) band.moved = true; drawSvg(); return; }
   if (!drag) return;
   const p = pt(e);
   if (!drag.moved) { if (Math.hypot(p.x - drag.sx, p.y - drag.sy) < 4) return; drag.moved = true; push(drag.snap); }
   const it = drag.it, W = S.room.w, L = S.room.l;
   if (it.kind === 'furn') {
-    const e2 = eff(it); let nx = p.x - drag.ox, ny = p.y - drag.oy;
-    if (opt.snap) {
-      nx = Math.round(nx / 5) * 5; ny = Math.round(ny / 5) * 5;
-      const T = 12;
-      if (Math.abs(nx) < T) nx = 0; else if (Math.abs(nx + e2.w - W) < T) nx = W - e2.w;
-      if (Math.abs(ny) < T) ny = 0; else if (Math.abs(ny + e2.d - L) < T) ny = L - e2.d;
-    }
-    it.x = clamp(round(nx), -100, W + 100 - e2.w); it.y = clamp(round(ny), -100, L + 100 - e2.d);
+    const e2 = eff(it), mv = new Set(drag.items.map(o => o.m.id)), main = drag.items.find(o => o.m === it);
+    let nx = p.x - drag.ox, ny = p.y - drag.oy;
+    if (opt.snap) { const s = snapPos(nx, ny, e2.w, e2.d, mv); nx = s.x; ny = s.y; }
+    let dx = round(nx) - main.x0, dy = round(ny) - main.y0;
+    const bx0 = Math.min(...drag.items.map(o => o.x0)), bx1 = Math.max(...drag.items.map(o => o.x0 + o.w));
+    const by0 = Math.min(...drag.items.map(o => o.y0)), by1 = Math.max(...drag.items.map(o => o.y0 + o.h));
+    dx = clamp(dx, -100 - bx0, W + 100 - bx1); dy = clamp(dy, -100 - by0, L + 100 - by1);
+    for (const o of drag.items) { o.m.x = o.x0 + dx; o.m.y = o.y0 + dy; }
   } else {
     const d = [p.y, L - p.y, p.x, W - p.x], i = d.indexOf(Math.min(...d));
     it.wall = ['N', 'S', 'W', 'E'][i];
@@ -757,9 +900,33 @@ svg.addEventListener('pointermove', e => {
   }
   drawSvg(); renderWarn();
 });
-const endDrag = () => { if (!drag) return; const m = drag.moved; drag = null; if (m) save(); drawSvg(); renderProps(); };
-svg.addEventListener('pointerup', endDrag);
-svg.addEventListener('pointercancel', endDrag);
+
+const endPtr = e => {
+  const tap = measTap && measTap.ok && ptrs.size === 1 && e.type === 'pointerup' && Math.hypot(e.clientX - measTap.x, e.clientY - measTap.y) < 8;
+  ptrs.delete(e.pointerId);
+  if (ptrs.size < 2) pinch = null;
+  measTap = null;
+  if (tap && measOn) { const p = mSnap(pt(e)); meas = (!meas || meas.b) ? {a: p, b: null, c: p} : {a: meas.a, b: p}; drawSvg(); return; }
+  if (pan) { const q = pan; pan = null; if (!q.moved && !q.keep) { sel = null; grp.clear(); drawSvg(); renderProps(); } return; }
+  if (band) { finishBand(); band = null; drawSvg(); renderProps(); return; }
+  if (!drag) return;
+  const m = drag.moved; drag = null; if (m) save(); drawSvg(); renderProps();
+};
+svg.addEventListener('pointerup', endPtr);
+svg.addEventListener('pointercancel', endPtr);
+
+$('bMulti').onclick = () => { multiOn = !multiOn; $('bMulti').classList.toggle('on', multiOn); };
+$('bFit').onclick = () => { view = null; drawSvg(); };
+$('oGhost').addEventListener('change', e => { ghost = +e.target.value; drawSvg(); });
+$('props').addEventListener('click', e => {
+  const b = e.target.closest('[data-n]'); if (!b) return;
+  const s = nudgeStep, d = {l: [-s, 0], r: [s, 0], u: [0, -s], d: [0, s]}[b.dataset.n];
+  nudge(d[0], d[1]);
+});
+$('props').addEventListener('change', e => {
+  if (e.target.id === 'nStep') nudgeStep = +e.target.value || 5;
+  else if (e.target.dataset.g === 'ok') { push(); for (const g of selFurn()) g.ok = e.target.checked; commit(); }
+});
 
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -768,6 +935,8 @@ document.addEventListener('keydown', e => {
   const it = sel && getSel();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
   else if (!it) return;
+  else if (e.key.startsWith('Arrow')) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? -s : e.key === 'ArrowDown' ? s : 0); }
+  else if (e.key === 'Escape') { grp.clear(); sel = null; render(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); doAction('dup', it); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doAction('del', it); }
   else if (e.key.toLowerCase() === 'r' && it.kind === 'furn') doAction('rot', it);
@@ -970,15 +1139,15 @@ async function setView(on) {
     catch (e) { $('bView').textContent = '🧊 3D'; alert('Die 3D-Ansicht braucht Internet, weil three.js einmal geladen werden muss. Bitte Verbindung prüfen und nochmal versuchen.'); return; }
     if (measOn) setMeasure(false);
     init3(); view3 = true;
-    svg.style.display = 'none'; $('v3').hidden = false; $('v3ctl').hidden = false; $('bMeasure').style.display = 'none';
+    svg.style.display = 'none'; $('v3').hidden = false; $('v3ctl').hidden = false; $('bMeasure').style.display = $('bMulti').style.display = $('bFit').style.display = 'none';
     $('bView').textContent = '📐 Plan';
     $('hintbar').textContent = '3D: ziehen = drehen · zwei Finger oder Rechtsklick = verschieben · Mausrad = zoomen';
     resize3(); setCam(camMode); update3d();
   } else {
     view3 = false;
-    svg.style.display = ''; $('v3').hidden = true; $('v3ctl').hidden = true; $('bMeasure').style.display = '';
+    svg.style.display = ''; $('v3').hidden = true; $('v3ctl').hidden = true; $('bMeasure').style.display = $('bMulti').style.display = $('bFit').style.display = '';
     $('bView').textContent = '🧊 3D';
-    $('hintbar').textContent = 'Ziehen = verschieben · R = drehen · Entf = löschen';
+    $('hintbar').textContent = 'Ziehen = verschieben · Shift = mehrere · Rad = Zoom';
     drawSvg();
   }
 }
