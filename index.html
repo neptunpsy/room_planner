@@ -37,11 +37,17 @@ main{display:grid;grid-template-columns:250px 1fr 270px;gap:12px;padding:12px;he
 .presets button{text-align:left;font-size:13px;padding:6px 8px;display:flex;gap:6px;align-items:center}
 .sw{width:12px;height:12px;border-radius:3px;border:1px solid #0003;flex:none}
 .hint{font-size:13px;color:#777;margin:8px 0}
+.ltabs{display:flex;gap:6px;margin-bottom:12px}
+.ltabs button{flex:1;font-size:13px}
+.ltabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
 .ok{color:var(--ok);font-size:14px}
 .stat{font-size:14px}
-#roombar{position:absolute;left:10px;top:8px;z-index:2;display:flex;gap:6px;align-items:center;background:#fffe;border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:13px}
+#roombar{position:absolute;left:10px;top:8px;z-index:2;display:flex;flex-wrap:wrap;max-width:calc(100% - 20px);gap:6px;align-items:center;background:#fffe;border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:13px}
 #roombar input{width:70px;padding:4px 6px}
+#roombar button{padding:3px 8px;font-size:13px}
+#bMeasure.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#svg.meas,#svg.meas [data-id]{cursor:crosshair}
 #hintbar{position:absolute;left:10px;bottom:8px;font-size:12px;color:#6b6659;pointer-events:none;background:#fffa;padding:2px 8px;border-radius:6px}
 @media (max-width:860px){
  main{grid-template-columns:1fr;height:auto}
@@ -67,10 +73,13 @@ ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
 
 <main>
   <section id="left" class="panel">
+    <div class="ltabs"><button id="tBuild" class="on">Bauen</button><button id="tSet">⚙ Einstellungen</button></div>
+    <div id="paneBuild">
     <h2>Tür &amp; Fenster</h2>
     <div class="row">
       <button id="addDoor">+ Tür</button>
       <button id="addWin">+ Fenster</button>
+      <button id="addSock">+ Steckdose</button>
     </div>
 
     <h2>Möbel hinzufügen</h2>
@@ -87,10 +96,22 @@ ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
     <label class="chk"><input type="checkbox" id="oSnap" checked> Einrasten (Raster &amp; Wand)</label>
     <label class="chk"><input type="checkbox" id="oDims" checked> Namen &amp; Maße zeigen</label>
     <label class="chk"><input type="checkbox" id="oLight" checked> ☀️ Tageslicht zeigen</label>
+    </div>
+
+    <div id="paneSet" hidden>
+      <h2>Wege</h2>
+      <label>Kleinste Durchgangsbreite (cm)<input type="number" id="sPass" min="30" max="120" step="5"></label>
+      <p class="hint">Wo weniger Platz ist, gilt der Weg als versperrt. Zum Durchgehen reichen meist 50 bis 60 cm.</p>
+      <h2>Steckdosen</h2>
+      <label>Freiraum vor der Steckdose (cm)<input type="number" id="sFront" min="0" max="50"></label>
+      <label>Freiraum links und rechts daneben (cm)<input type="number" id="sSide" min="0" max="50"></label>
+      <p class="hint">In diesem orangen Bereich soll kein Möbel stehen, damit man einen Stecker einstecken kann.</p>
+      <button id="sReset" style="width:100%">Auf Standard zurücksetzen</button>
+    </div>
   </section>
 
   <section id="stage">
-    <div id="roombar">📐 Raum <input type="number" id="rw" min="100" max="2000" step="10" aria-label="Breite in cm"> × <input type="number" id="rl" min="100" max="2000" step="10" aria-label="Länge in cm"> cm</div>
+    <div id="roombar">📐 Raum <input type="number" id="rw" min="100" max="2000" step="10" aria-label="Breite in cm"> × <input type="number" id="rl" min="100" max="2000" step="10" aria-label="Länge in cm"> cm <button id="bMeasure" title="Zwei Punkte antippen, um den Abstand zu messen">📏 Messen</button></div>
     <svg id="svg" font-family="system-ui,-apple-system,Segoe UI,sans-serif"></svg>
     <div id="hintbar">Ziehen = verschieben · R = drehen · Entf = löschen</div>
   </section>
@@ -144,8 +165,12 @@ function load() {
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
 
+const SET_DEF = {pass: 50, sockFront: 6, sockSide: 5};
+function ensureSet() { S.settings = Object.assign({}, SET_DEF, S.settings || {}); }
 let S = load() || defaultState();
+ensureSet();
 let sel = null, drag = null, hist = [];
+let measOn = false, meas = null;
 const opt = {snap:true, dims:true, light:true};
 const cur = () => S.variants[clamp(S.cur, 0, S.variants.length - 1)];
 const getSel = () => cur().items.find(i => i.id === sel);
@@ -185,20 +210,110 @@ function fixWalls() {
   }
 }
 
+function sockZone(it) { // Freiraum vor und neben einer Steckdose
+  const W = S.room.w, L = S.room.l, o = it.off, n = it.len, f = S.settings.sockFront, s = S.settings.sockSide;
+  switch (it.wall) {
+    case 'N': return {x: o - s, y: 0, w: n + 2 * s, h: f};
+    case 'S': return {x: o - s, y: L - f, w: n + 2 * s, h: f};
+    case 'W': return {x: 0, y: o - s, w: f, h: n + 2 * s};
+    default:  return {x: W - f, y: o - s, w: f, h: n + 2 * s};
+  }
+}
+
+/* ---------- Weg-Check: gibt es einen Durchgang? ---------- */
+function pathCheck(v, msgs) {
+  const PASS = S.settings.pass, R = PASS / 2; // kleinste Durchgangsbreite in cm (Einstellungen)
+  const doors = v.items.filter(i => i.kind === 'door');
+  if (!doors.length) return [];
+  const W = S.room.w, L = S.room.l;
+  const g = (W > 1000 || L > 1000) ? 20 : 10, nx = Math.ceil(W / g), ny = Math.ceil(L / g);
+  const fr = v.items.filter(i => i.kind === 'furn' && !i.free && !i.ok).map(rect);
+
+  // Zelle ist begehbar, wenn die Mitte einer Person (Radius R) dort Platz hat
+  const free = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const cx = (i + .5) * g, cy = (j + .5) * g;
+    if (cx < R || cx > W - R || cy < R || cy > L - R) continue;
+    let ok = 1;
+    for (const r of fr) if (cx > r.x - R && cx < r.x + r.w + R && cy > r.y - R && cy < r.y + r.h + R) { ok = 0; break; }
+    free[j * nx + i] = ok;
+  }
+
+  // zusammenhaengende Bereiche finden
+  const comp = new Int32Array(nx * ny).fill(-1), sizes = [];
+  for (let s = 0; s < free.length; s++) {
+    if (!free[s] || comp[s] >= 0) continue;
+    const id = sizes.length; let n = 0; const st = [s]; comp[s] = id;
+    while (st.length) {
+      const c = st.pop(); n++;
+      const ci = c % nx, cj = (c - ci) / nx;
+      if (ci > 0 && free[c - 1] && comp[c - 1] < 0) { comp[c - 1] = id; st.push(c - 1); }
+      if (ci < nx - 1 && free[c + 1] && comp[c + 1] < 0) { comp[c + 1] = id; st.push(c + 1); }
+      if (cj > 0 && free[c - nx] && comp[c - nx] < 0) { comp[c - nx] = id; st.push(c - nx); }
+      if (cj < ny - 1 && free[c + nx] && comp[c + nx] < 0) { comp[c + nx] = id; st.push(c + nx); }
+    }
+    sizes.push(n);
+  }
+  const MIN = Math.min(4000, 0.5 * Math.max(0, W - PASS) * Math.max(0, L - PASS)); // kleine Nischen ignorieren
+  const big = id => sizes[id] * g * g >= MIN;
+
+  // welche Bereiche erreicht man von welcher Tuer aus?
+  const wallName = {N:'oberen', S:'unteren', W:'linken', E:'rechten'};
+  const doorIds = [], blocked = [];
+  for (const d of doors) {
+    const m = span(d), ids = new Set();
+    const i0 = Math.max(0, Math.floor(m.x / g)), i1 = Math.min(nx - 1, Math.floor((m.x + m.w) / g));
+    const j0 = Math.max(0, Math.floor(m.y / g)), j1 = Math.min(ny - 1, Math.floor((m.y + m.h) / g));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const c = j * nx + i; if (comp[c] < 0) continue;
+      const cx = (i + .5) * g, cy = (j + .5) * g;
+      if (cx >= m.x && cx <= m.x + m.w && cy >= m.y && cy <= m.y + m.h && big(comp[c])) ids.add(comp[c]);
+    }
+    if (ids.size) doorIds.push(ids); else blocked.push(d);
+  }
+  if (!doorIds.length) { msgs.add(`Man kommt durch keine Tür in den Raum (kein ${PASS}-cm-Durchgang)`); return []; }
+  for (const d of blocked) msgs.add(`Die Tür an der ${wallName[d.wall]} Wand ist zugestellt (kein ${PASS}-cm-Durchgang)`);
+
+  let groups = [];
+  for (const ids of doorIds) {
+    const hit = groups.filter(gr => [...ids].some(x => gr.has(x)));
+    const merged = new Set(ids);
+    for (const gr of hit) for (const x of gr) merged.add(x);
+    groups = groups.filter(gr => !hit.includes(gr)); groups.push(merged);
+  }
+  if (groups.length > 1) msgs.add('Zwischen den Türen gibt es keinen durchgehenden Weg');
+  const reach = new Set(); for (const gr of groups) for (const x of gr) reach.add(x);
+
+  // grosse Bereiche, die man nicht erreicht = abgeschnitten
+  const cut = [];
+  for (let c = 0; c < comp.length; c++) {
+    if (comp[c] < 0 || reach.has(comp[c]) || !big(comp[c])) continue;
+    const i = c % nx, j = (c - i) / nx;
+    cut.push({x: i * g, y: j * g, g});
+  }
+  if (cut.length) msgs.add(`Ein Bereich im Raum (rot markiert) ist abgeschnitten, kein ${PASS}-cm-Durchgang dorthin`);
+  return cut;
+}
+
 function analyze() {
   const v = cur(), W = S.room.w, L = S.room.l, bad = new Set(), msgs = new Set();
-  const fs = v.items.filter(i => i.kind === 'furn' && !i.free);
+  const fs = v.items.filter(i => i.kind === 'furn' && !i.free && !i.ok);
   const zones = v.items.filter(i => i.kind === 'door').map(span);
-  let area = 0;
+  let area = 0; for (const f of v.items) if (f.kind === 'furn' && !f.free) { const r = rect(f); area += r.w * r.h; }
   for (const f of fs) {
-    const r = rect(f); area += r.w * r.h;
+    const r = rect(f);
     if (r.x < -0.5 || r.y < -0.5 || r.x + r.w > W + 0.5 || r.y + r.h > L + 0.5) { bad.add(f.id); msgs.add(`${f.name} ragt aus dem Raum`); }
     for (const z of zones) if (ov(r, z)) { bad.add(f.id); msgs.add(`${f.name} blockiert eine Tür`); }
   }
   for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++)
     if (ov(rect(fs[i]), rect(fs[j]))) { bad.add(fs[i].id); bad.add(fs[j].id); msgs.add(`${fs[i].name} überlappt ${fs[j].name}`); }
   const pct = Math.round(area / (W * L) * 100);
-  return {bad, msgs:[...msgs], pct};
+  for (const s of v.items) if (s.kind === 'socket') {
+    const z = sockZone(s);
+    for (const f of fs) if (ov(rect(f), z)) { bad.add(f.id); msgs.add(`${f.name} steht vor einer Steckdose`); }
+  }
+  const cut = pathCheck(v, msgs);
+  return {bad, msgs:[...msgs], pct, cut};
 }
 
 /* ---------- Zeichnen ---------- */
@@ -216,6 +331,8 @@ function drawSvg(noSel) {
     h += `<g transform="${wt(w)}" pointer-events="none"><rect x="0" y="0" width="${w.len}" height="${dp}" fill="url(#lg)"/></g>`;
   }
 
+  for (const c of a.cut) h += `<rect x="${c.x}" y="${c.y}" width="${c.g}" height="${c.g}" fill="#e63946" fill-opacity=".18" pointer-events="none"/>`;
+  for (const s of v.items) if (s.kind === 'socket') { const z = sockZone(s); h += `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" fill="#f4a261" fill-opacity=".4" stroke="#f4a261" stroke-width="1" pointer-events="none"/>`; }
   const furn = v.items.filter(i => i.kind === 'furn').sort((p, q) => (q.free ? 1 : 0) - (p.free ? 1 : 0));
   for (const it of furn) {
     const r = rect(it), bad = a.bad.has(it.id);
@@ -231,6 +348,7 @@ function drawSvg(noSel) {
       }
     }
     h += `</g>`;
+    if (it.ok) h += `<g pointer-events="none"><circle cx="${r.x + r.w - 9}" cy="${r.y + 9}" r="8" fill="#2a9d8f"/><text x="${r.x + r.w - 9}" y="${r.y + 13}" text-anchor="middle" font-size="12" fill="#fff">✓</text></g>`;
     if (!noSel && sel === it.id) h += `<rect x="${r.x-4}" y="${r.y-4}" width="${r.w+8}" height="${r.h+8}" rx="7" fill="none" stroke="#1d70f5" stroke-width="2.5" stroke-dasharray="7 5" pointer-events="none"/>`;
   }
 
@@ -239,6 +357,11 @@ function drawSvg(noSel) {
   for (const it of v.items) {
     if (it.kind === 'furn') continue;
     const n = it.len, selOn = !noSel && sel === it.id;
+    if (it.kind === 'socket') {
+      h += `<g data-id="${it.id}" transform="${wt(it)}"><rect x="-6" y="-14" width="${n + 12}" height="28" fill="transparent"/><rect x="0" y="-5" width="${n}" height="10" rx="2" fill="#fff" stroke="#f4a261" stroke-width="2"/><circle cx="${n * 0.3}" cy="0" r="1.6" fill="#333"/><circle cx="${n * 0.7}" cy="0" r="1.6" fill="#333"/></g>`;
+      if (selOn) h += `<g transform="${wt(it)}" pointer-events="none"><rect x="-8" y="-14" width="${n + 16}" height="28" fill="none" stroke="#1d70f5" stroke-width="2.5" stroke-dasharray="6 4"/></g>`;
+      continue;
+    }
     if (it.kind === 'door') {
       const flip = it.hinge ? `translate(${n},0) scale(-1,1)` : '';
       h += `<g data-id="${it.id}" transform="${wt(it)}"><g transform="${flip}">
@@ -258,6 +381,19 @@ function drawSvg(noSel) {
 
   h += `<text x="${W/2}" y="-32" text-anchor="middle" font-size="16" fill="#555" pointer-events="none">${W} cm</text>
         <text transform="rotate(-90 -32 ${L/2})" x="-32" y="${L/2}" text-anchor="middle" font-size="16" fill="#555" pointer-events="none">${L} cm</text>`;
+  if (measOn && meas) {
+    const A = meas.a, B = meas.b || meas.c;
+    h += `<g pointer-events="none"><circle cx="${A.x}" cy="${A.y}" r="5" fill="#d6336c"/>`;
+    if (B) {
+      const dx = Math.abs(B.x - A.x), dy = Math.abs(B.y - A.y), d = Math.round(Math.hypot(dx, dy)), mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+      if (d > 0) {
+        h += `<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke="#d6336c" stroke-width="3" ${meas.b ? '' : 'stroke-dasharray="6 5"'}/><circle cx="${B.x}" cy="${B.y}" r="5" fill="#d6336c"/>`;
+        h += `<text x="${mx}" y="${my - 10}" text-anchor="middle" font-size="18" font-weight="700" fill="#d6336c" stroke="#fff" stroke-width="5" paint-order="stroke">${d} cm</text>`;
+        if (dx > 5 && dy > 5) h += `<text x="${mx}" y="${my + 10}" text-anchor="middle" font-size="12" fill="#d6336c" stroke="#fff" stroke-width="4" paint-order="stroke">↔ ${round(dx)} · ↕ ${round(dy)} cm</text>`;
+      }
+    }
+    h += `</g>`;
+  }
   svg.innerHTML = h;
 }
 
@@ -279,11 +415,12 @@ function renderProps() {
       <div class="row"><label>Breite<input type="number" data-f="w" value="${it.w}" min="10"></label><label>Tiefe<input type="number" data-f="d" value="${it.d}" min="10"></label></div>
       <label>Farbe<input type="color" data-f="color" value="${esc(it.color)}"></label>
       <label class="chk"><input type="checkbox" data-f="free" ${it.free ? 'checked' : ''}> Kollision ignorieren (z. B. Teppich)</label>
+      <label class="chk"><input type="checkbox" data-f="ok" ${it.ok ? 'checked' : ''}> Ausnahme: Warnungen ignorieren (z. B. Regal mit Lücken)</label>
       <div class="row"><button data-a="rot">↻ Drehen</button><button data-a="dup">Duplizieren</button><button data-a="del" class="danger">Löschen</button></div>
       <p class="hint">Abstand zur Wand:<br>links ${round(r.x)} · rechts ${round(W - r.x - r.w)} · oben ${round(r.y)} · unten ${round(L - r.y - r.h)} cm<br>Dicke Linie = Vorderseite</p>`;
   } else {
-    el.innerHTML = `<h2>${it.kind === 'door' ? 'Tür' : 'Fenster'}</h2>
-      <label>Breite (cm)<input type="number" data-f="len" value="${it.len}" min="30"></label>
+    el.innerHTML = `<h2>${{door: 'Tür', window: 'Fenster', socket: 'Steckdose'}[it.kind]}</h2>
+      ${it.kind === 'socket' ? '' : `<label>Breite (cm)<input type="number" data-f="len" value="${it.len}" min="30"></label>`}
       <div class="row">${it.kind === 'door' ? '<button data-a="hinge">⇄ Scharnier</button>' : ''}<button data-a="del" class="danger">Löschen</button></div>
       <p class="hint">Zum Verschieben an der Wand ziehen. Du kannst es auch an eine andere Wand ziehen.</p>`;
   }
@@ -292,13 +429,18 @@ function renderWarn() {
   const a = analyze();
   let h = `<div class="stat">Möbel belegen <b>${a.pct} %</b> der Bodenfläche</div>`;
   h += a.msgs.length ? '<ul>' + a.msgs.map(m => `<li>${esc(m)}</li>`).join('') + '</ul>' : '<p class="ok">✓ Alles passt, nichts überlappt.</p>';
+  if (a.msgs.length) h += '<p class="hint">Du weisst, dass es trotzdem geht (z. B. Regal mit Lücken)? Das Möbel antippen und „Ausnahme“ anhaken.</p>';
   $('warn').innerHTML = h;
 }
 function syncRoom() {
   if (document.activeElement !== $('rw')) $('rw').value = S.room.w;
   if (document.activeElement !== $('rl')) $('rl').value = S.room.l;
 }
-function render() { renderTabs(); drawSvg(); renderProps(); renderWarn(); syncRoom(); }
+function syncSet() {
+  for (const [id, k] of [['sPass', 'pass'], ['sFront', 'sockFront'], ['sSide', 'sockSide']])
+    if (document.activeElement !== $(id)) $(id).value = S.settings[k];
+}
+function render() { renderTabs(); drawSvg(); renderProps(); renderWarn(); syncRoom(); syncSet(); }
 function commit() { save(); render(); }
 
 /* ---------- Aktionen ---------- */
@@ -364,6 +506,17 @@ $('tabs').addEventListener('click', e => {
   commit();
 });
 
+$('addSock').onclick = () => { push(); const it = {id:uid(), kind:'socket', wall:'E', off:Math.max(0, round(S.room.l / 2 - 6)), len:12}; cur().items.push(it); sel = it.id; fixWalls(); commit(); };
+function setTab(t) {
+  $('paneBuild').hidden = t !== 'b'; $('paneSet').hidden = t !== 's';
+  $('tBuild').classList.toggle('on', t === 'b'); $('tSet').classList.toggle('on', t === 's');
+}
+$('tBuild').onclick = () => setTab('b');
+$('tSet').onclick = () => setTab('s');
+for (const [id, k, lo, hi] of [['sPass', 'pass', 30, 120], ['sFront', 'sockFront', 0, 50], ['sSide', 'sockSide', 0, 50]])
+  $(id).addEventListener('change', () => { push(); S.settings[k] = clamp(round(+$(id).value || 0), lo, hi); commit(); });
+$('sReset').onclick = () => { push(); S.settings = Object.assign({}, SET_DEF); commit(); };
+
 $('bUndo').onclick = undo;
 $('bExp').onclick = () => {
   const a = document.createElement('a');
@@ -378,7 +531,7 @@ $('file').onchange = e => {
     try {
       const s = JSON.parse(rd.result);
       if (!s.room || !Array.isArray(s.variants) || !s.variants.length) throw 0;
-      push(); S = s; S.cur = clamp(S.cur || 0, 0, S.variants.length - 1); sel = null; fixWalls(); commit();
+      push(); S = s; ensureSet(); S.cur = clamp(S.cur || 0, 0, S.variants.length - 1); sel = null; fixWalls(); commit();
     } catch (err) { alert('Diese Datei konnte nicht gelesen werden.'); }
   };
   rd.readAsText(f); e.target.value = '';
@@ -400,12 +553,30 @@ $('bPng').onclick = () => {
   img.src = url;
 };
 
+/* ---------- Messen ---------- */
+function mSnap(p) { // rastet an Raum- und Moebelkanten ein (8 cm Toleranz)
+  if (!opt.snap) return {x: round(p.x), y: round(p.y)};
+  const xs = [0, S.room.w], ys = [0, S.room.l];
+  for (const it of cur().items) if (it.kind === 'furn') { const r = rect(it); xs.push(r.x, r.x + r.w); ys.push(r.y, r.y + r.h); }
+  const near = (v, a) => { let b = v, d = 8; for (const t of a) if (Math.abs(t - v) < d) { d = Math.abs(t - v); b = t; } return b; };
+  return {x: round(near(p.x, xs)), y: round(near(p.y, ys))};
+}
+function setMeasure(on) {
+  measOn = on; meas = null; drag = null;
+  $('bMeasure').classList.toggle('on', on);
+  svg.classList.toggle('meas', on);
+  $('hintbar').textContent = on ? 'Messen: Punkt A, dann Punkt B antippen (rastet an Kanten ein) · Esc = beenden' : 'Ziehen = verschieben · R = drehen · Entf = löschen';
+  drawSvg();
+}
+$('bMeasure').onclick = () => setMeasure(!measOn);
+
 /* ---------- Ziehen mit Maus / Finger ---------- */
 function pt(e) {
   const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
   const r = p.matrixTransform(svg.getScreenCTM().inverse()); return {x:r.x, y:r.y};
 }
 svg.addEventListener('pointerdown', e => {
+  if (measOn) { const p = mSnap(pt(e)); meas = (!meas || meas.b) ? {a: p, b: null, c: p} : {a: meas.a, b: p}; drawSvg(); return; }
   const g = e.target.closest('[data-id]');
   if (!g) { sel = null; drawSvg(); renderProps(); return; }
   sel = g.dataset.id; const it = getSel(); if (!it) return;
@@ -414,6 +585,7 @@ svg.addEventListener('pointerdown', e => {
   svg.setPointerCapture(e.pointerId); drawSvg(); renderProps();
 });
 svg.addEventListener('pointermove', e => {
+  if (measOn) { if (meas && !meas.b) { meas.c = mSnap(pt(e)); drawSvg(); } return; }
   if (!drag) return;
   const p = pt(e);
   if (!drag.moved) { if (Math.hypot(p.x - drag.sx, p.y - drag.sy) < 4) return; drag.moved = true; push(drag.snap); }
@@ -442,6 +614,7 @@ svg.addEventListener('pointercancel', endDrag);
 
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (e.key === 'Escape' && measOn) { setMeasure(false); return; }
   const it = sel && getSel();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
   else if (!it) return;
