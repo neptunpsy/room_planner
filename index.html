@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#22223b">
+<title>Zimmer-Planer</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--ink:#22223b;--acc:#3a86ff;--line:#ddd6c8;--bad:#e63946;--ok:#2a9d8f}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#777;margin:16px 0 6px}
+h2:first-child{margin-top:0}
+button,input,select{font:inherit;color:inherit}
+button{background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.danger{color:var(--bad)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+input[type=text],input[type=number],select{width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff}
+input[type=color]{width:100%;height:34px;border:1px solid var(--line);border-radius:8px;padding:2px;background:#fff}
+label{display:block;font-size:13px;color:#555;margin:6px 0}
+label.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>label{flex:1;min-width:70px}
+.row>button{flex:1}
+#tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tab.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+.spacer{flex:1}
+main{display:grid;grid-template-columns:250px 1fr 270px;gap:12px;padding:12px;height:calc(100vh - 58px)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;overflow:auto}
+#stage{position:relative;background:#e9e4d8;border-radius:12px;border:1px solid var(--line);min-height:320px}
+#svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default}
+#svg [data-id]{cursor:grab}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.presets button{text-align:left;font-size:13px;padding:6px 8px;display:flex;gap:6px;align-items:center}
+.sw{width:12px;height:12px;border-radius:3px;border:1px solid #0003;flex:none}
+.hint{font-size:13px;color:#777;margin:8px 0}
+ul{margin:6px 0;padding-left:18px;font-size:14px;color:var(--bad)}
+.ok{color:var(--ok);font-size:14px}
+.stat{font-size:14px}
+#hintbar{position:absolute;left:10px;bottom:8px;font-size:12px;color:#6b6659;pointer-events:none;background:#fffa;padding:2px 8px;border-radius:6px}
+@media (max-width:860px){
+ main{grid-template-columns:1fr;height:auto}
+ #stage{order:1;height:62vh}
+ #right{order:2}
+ #left{order:3}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛋️ Zimmer-Planer</h1>
+  <div id="tabs"></div>
+  <span class="spacer"></span>
+  <div class="row">
+    <button id="bUndo" title="Rückgängig (Strg+Z)">↶ Zurück</button>
+    <button id="bPng">PNG</button>
+    <button id="bExp">Export</button>
+    <button id="bImp">Import</button>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+  </div>
+</header>
+
+<main>
+  <section id="left" class="panel">
+    <h2>Raum (cm)</h2>
+    <div class="row">
+      <label>Breite<input type="number" id="rw" min="100" max="2000" step="10"></label>
+      <label>Länge<input type="number" id="rl" min="100" max="2000" step="10"></label>
+    </div>
+
+    <h2>Tür &amp; Fenster</h2>
+    <div class="row">
+      <button id="addDoor">+ Tür</button>
+      <button id="addWin">+ Fenster</button>
+    </div>
+
+    <h2>Möbel hinzufügen</h2>
+    <div class="presets" id="presets"></div>
+    <h2>Eigenes Möbel</h2>
+    <label>Name<input type="text" id="cn" placeholder="z. B. Pflanze"></label>
+    <div class="row">
+      <label>Breite<input type="number" id="cw" value="60" min="10"></label>
+      <label>Tiefe<input type="number" id="cd" value="60" min="10"></label>
+    </div>
+    <button id="addCustom" class="primary" style="width:100%">Hinzufügen</button>
+
+    <h2>Ansicht</h2>
+    <label class="chk"><input type="checkbox" id="oSnap" checked> Einrasten (Raster &amp; Wand)</label>
+    <label class="chk"><input type="checkbox" id="oDims" checked> Namen &amp; Maße zeigen</label>
+    <label class="chk"><input type="checkbox" id="oLight" checked> ☀️ Tageslicht zeigen</label>
+  </section>
+
+  <section id="stage">
+    <svg id="svg" font-family="system-ui,-apple-system,Segoe UI,sans-serif"></svg>
+    <div id="hintbar">Ziehen = verschieben · R = drehen · Entf = löschen</div>
+  </section>
+
+  <section id="right" class="panel">
+    <div id="props"></div>
+    <h2>Check</h2>
+    <div id="warn"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const svg = $('svg');
+const KEY = 'zimmerplaner-v1';
+const uid = () => Math.random().toString(36).slice(2, 9);
+const round = n => Math.round(n);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const PRESETS = [
+  {name:'Bett 140',w:140,d:200,color:'#8ecae6'},
+  {name:'Bett 90',w:90,d:200,color:'#a8dadc'},
+  {name:'Schreibtisch',w:140,d:70,color:'#e9c46a'},
+  {name:'Kleiderschrank',w:100,d:60,color:'#b5a58f'},
+  {name:'Regal',w:80,d:30,color:'#c9ada7'},
+  {name:'Kommode',w:100,d:45,color:'#d4a373'},
+  {name:'Sofa',w:200,d:90,color:'#95b8a3'},
+  {name:'Sessel',w:80,d:80,color:'#f4a261'},
+  {name:'Tisch',w:120,d:80,color:'#e0c3a0'},
+  {name:'Stuhl',w:45,d:45,color:'#cdb4db'},
+  {name:'Nachttisch',w:40,d:40,color:'#bde0fe'},
+  {name:'Teppich',w:200,d:140,color:'#f1c0c0',free:true}
+];
+
+function defaultState() {
+  return {
+    room:{w:400,l:350}, cur:0,
+    variants:[{name:'A', items:[
+      {id:uid(),kind:'window',wall:'N',off:130,len:140},
+      {id:uid(),kind:'door',wall:'S',off:30,len:90,hinge:false},
+      {id:uid(),kind:'furn',name:'Bett 140',w:140,d:200,x:10,y:10,rot:0,color:'#8ecae6'},
+      {id:uid(),kind:'furn',name:'Schreibtisch',w:140,d:70,x:250,y:10,rot:0,color:'#e9c46a'},
+      {id:uid(),kind:'furn',name:'Kleiderschrank',w:100,d:60,x:340,y:120,rot:90,color:'#b5a58f'}
+    ]}]
+  };
+}
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.variants && s.variants.length && s.room) return s; } catch(e) {}
+  return null;
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
+
+let S = load() || defaultState();
+let sel = null, drag = null, hist = [];
+const opt = {snap:true, dims:true, light:true};
+const cur = () => S.variants[clamp(S.cur, 0, S.variants.length - 1)];
+const getSel = () => cur().items.find(i => i.id === sel);
+
+function push(snap) { hist.push(snap || JSON.stringify(S)); if (hist.length > 60) hist.shift(); }
+function undo() { const s = hist.pop(); if (!s) return; S = JSON.parse(s); sel = null; save(); render(); }
+
+/* ---------- Geometrie ---------- */
+function eff(it) { const sw = it.rot % 180 !== 0; return {w: sw ? it.d : it.w, d: sw ? it.w : it.d}; }
+function rect(it) { const e = eff(it); return {x: it.x, y: it.y, w: e.w, h: e.d}; }
+const ov = (a, b) => a.x < b.x + b.w - 0.5 && a.x + a.w > b.x + 0.5 && a.y < b.y + b.h - 0.5 && a.y + a.h > b.y + 0.5;
+
+function wt(it) { // Transformation: u = entlang der Wand, v = in den Raum hinein
+  const W = S.room.w, L = S.room.l, o = it.off;
+  return {
+    N:`matrix(1,0,0,1,${o},0)`,
+    S:`matrix(1,0,0,-1,${o},${L})`,
+    W:`matrix(0,1,1,0,0,${o})`,
+    E:`matrix(0,1,-1,0,${W},${o})`
+  }[it.wall];
+}
+function span(it) { // Bereich vor einer Tür (Schwenkbereich, grob als Quadrat)
+  const W = S.room.w, L = S.room.l, o = it.off, n = it.len;
+  switch (it.wall) {
+    case 'N': return {x:o, y:0, w:n, h:n};
+    case 'S': return {x:o, y:L - n, w:n, h:n};
+    case 'W': return {x:0, y:o, w:n, h:n};
+    default:  return {x:W - n, y:o, w:n, h:n};
+  }
+}
+function fixWalls() {
+  for (const v of S.variants) for (const it of v.items) {
+    if (it.kind === 'furn') continue;
+    const wl = (it.wall === 'N' || it.wall === 'S') ? S.room.w : S.room.l;
+    it.len = Math.min(it.len, wl);
+    it.off = clamp(it.off, 0, Math.max(0, wl - it.len));
+  }
+}
+
+function analyze() {
+  const v = cur(), W = S.room.w, L = S.room.l, bad = new Set(), msgs = new Set();
+  const fs = v.items.filter(i => i.kind === 'furn' && !i.free);
+  const zones = v.items.filter(i => i.kind === 'door').map(span);
+  let area = 0;
+  for (const f of fs) {
+    const r = rect(f); area += r.w * r.h;
+    if (r.x < -0.5 || r.y < -0.5 || r.x + r.w > W + 0.5 || r.y + r.h > L + 0.5) { bad.add(f.id); msgs.add(`${f.name} ragt aus dem Raum`); }
+    for (const z of zones) if (ov(r, z)) { bad.add(f.id); msgs.add(`${f.name} blockiert eine Tür`); }
+  }
+  for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++)
+    if (ov(rect(fs[i]), rect(fs[j]))) { bad.add(fs[i].id); bad.add(fs[j].id); msgs.add(`${fs[i].name} überlappt ${fs[j].name}`); }
+  const pct = Math.round(area / (W * L) * 100);
+  return {bad, msgs:[...msgs], pct};
+}
+
+/* ---------- Zeichnen ---------- */
+function drawSvg(noSel) {
+  const W = S.room.w, L = S.room.l, P = 70, v = cur(), a = analyze();
+  svg.setAttribute('viewBox', `${-P} ${-P} ${W + 2*P} ${L + 2*P}`);
+  let h = `<defs>
+    <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd23f" stop-opacity=".6"/><stop offset="1" stop-color="#ffd23f" stop-opacity="0"/></linearGradient>
+    <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#0000001a" stroke-width="1"/></pattern>
+  </defs>`;
+  h += `<rect x="0" y="0" width="${W}" height="${L}" fill="#fffdf8"/><rect x="0" y="0" width="${W}" height="${L}" fill="url(#grid)" pointer-events="none"/>`;
+
+  if (opt.light) for (const w of v.items.filter(i => i.kind === 'window')) {
+    const dp = Math.min(260, w.len * 1.4);
+    h += `<g transform="${wt(w)}" pointer-events="none"><rect x="0" y="0" width="${w.len}" height="${dp}" fill="url(#lg)"/></g>`;
+  }
+
+  const furn = v.items.filter(i => i.kind === 'furn').sort((p, q) => (q.free ? 1 : 0) - (p.free ? 1 : 0));
+  for (const it of furn) {
+    const r = rect(it), bad = a.bad.has(it.id);
+    h += `<g data-id="${it.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4" fill="${esc(it.color)}" fill-opacity="${it.free ? .55 : .9}" stroke="${bad ? '#e63946' : '#33334d'}" stroke-width="${bad ? 4 : 2}" ${it.free ? 'stroke-dasharray="8 5"' : ''}/>`;
+    const q = 4, t = 6; // Vorderseite = dicke Linie
+    const fl = {0:[r.x+q, r.y+r.h-q, r.x+r.w-q, r.y+r.h-q], 90:[r.x+q, r.y+q, r.x+q, r.y+r.h-q], 180:[r.x+q, r.y+q, r.x+r.w-q, r.y+q], 270:[r.x+r.w-q, r.y+q, r.x+r.w-q, r.y+r.h-q]}[it.rot];
+    h += `<line x1="${fl[0]}" y1="${fl[1]}" x2="${fl[2]}" y2="${fl[3]}" stroke="#000" stroke-opacity=".35" stroke-width="${t}" stroke-linecap="round" pointer-events="none"/>`;
+    if (opt.dims) {
+      const fs = Math.max(7, Math.min(15, Math.min(r.w, r.h) / 3.2)), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      if (r.w > fs * 3) {
+        if (r.h >= fs * 2.8) h += `<text text-anchor="middle" font-size="${fs}" fill="#1b1b2f" pointer-events="none"><tspan x="${cx}" y="${cy - fs*0.1}">${esc(it.name)}</tspan><tspan x="${cx}" dy="${fs*1.2}" fill-opacity=".65" font-size="${fs*.85}">${it.w}×${it.d}</tspan></text>`;
+        else h += `<text x="${cx}" y="${cy + fs*0.35}" text-anchor="middle" font-size="${fs}" fill="#1b1b2f" pointer-events="none">${esc(it.name)}</text>`;
+      }
+    }
+    h += `</g>`;
+    if (!noSel && sel === it.id) h += `<rect x="${r.x-4}" y="${r.y-4}" width="${r.w+8}" height="${r.h+8}" rx="7" fill="none" stroke="#1d70f5" stroke-width="2.5" stroke-dasharray="7 5" pointer-events="none"/>`;
+  }
+
+  h += `<rect x="0" y="0" width="${W}" height="${L}" fill="none" stroke="#2b2d42" stroke-width="10" pointer-events="none"/>`;
+
+  for (const it of v.items) {
+    if (it.kind === 'furn') continue;
+    const n = it.len, selOn = !noSel && sel === it.id;
+    if (it.kind === 'door') {
+      const flip = it.hinge ? `translate(${n},0) scale(-1,1)` : '';
+      h += `<g data-id="${it.id}" transform="${wt(it)}"><g transform="${flip}">
+        <rect x="0" y="-7" width="${n}" height="14" fill="#fffdf8"/>
+        <path d="M0 0 L${n} 0 A${n} ${n} 0 0 1 0 ${n} Z" fill="#e6394614" stroke="#e63946" stroke-width="1.5" stroke-dasharray="6 5"/>
+        <line x1="0" y1="0" x2="0" y2="${n}" stroke="#6d4c41" stroke-width="5" stroke-linecap="round"/>
+      </g></g>`;
+    } else {
+      h += `<g data-id="${it.id}" transform="${wt(it)}">
+        <rect x="0" y="-16" width="${n}" height="32" fill="transparent"/>
+        <rect x="0" y="-6" width="${n}" height="12" fill="#cfe8ff" stroke="#3a86c8" stroke-width="2"/>
+        <line x1="0" y1="0" x2="${n}" y2="0" stroke="#3a86c8" stroke-width="2"/>
+      </g>`;
+    }
+    if (selOn) h += `<g transform="${wt(it)}" pointer-events="none"><rect x="-4" y="-14" width="${n+8}" height="28" fill="none" stroke="#1d70f5" stroke-width="2.5" stroke-dasharray="6 4"/></g>`;
+  }
+
+  h += `<text x="${W/2}" y="-32" text-anchor="middle" font-size="16" fill="#555" pointer-events="none">${W} cm</text>
+        <text transform="rotate(-90 -32 ${L/2})" x="-32" y="${L/2}" text-anchor="middle" font-size="16" fill="#555" pointer-events="none">${L} cm</text>`;
+  svg.innerHTML = h;
+}
+
+/* ---------- Panels ---------- */
+function renderTabs() {
+  let h = '';
+  S.variants.forEach((v, i) => h += `<button class="tab ${i === S.cur ? 'active' : ''}" data-v="${i}">${esc(v.name)}</button>`);
+  h += `<button data-va="dup" title="Aktuelle Variante kopieren">+ Kopie</button><button data-va="new" title="Leere Variante">+ Leer</button><button data-va="ren" title="Umbenennen">✎</button>`;
+  if (S.variants.length > 1) h += `<button data-va="del" class="danger" title="Variante löschen">🗑</button>`;
+  $('tabs').innerHTML = h;
+}
+function renderProps() {
+  const it = sel && getSel(), el = $('props');
+  if (!it) { el.innerHTML = '<p class="hint">Tippe ein Möbelstück, eine Tür oder ein Fenster an, um es zu bearbeiten.<br><br>Türen und Fenster kannst du entlang der Wände ziehen. Die rote Fläche zeigt, wie weit die Tür aufschwingt.</p>'; return; }
+  if (it.kind === 'furn') {
+    const r = rect(it), W = S.room.w, L = S.room.l;
+    el.innerHTML = `<h2>Möbel</h2>
+      <label>Name<input type="text" data-f="name" value="${esc(it.name)}"></label>
+      <div class="row"><label>Breite<input type="number" data-f="w" value="${it.w}" min="10"></label><label>Tiefe<input type="number" data-f="d" value="${it.d}" min="10"></label></div>
+      <label>Farbe<input type="color" data-f="color" value="${esc(it.color)}"></label>
+      <label class="chk"><input type="checkbox" data-f="free" ${it.free ? 'checked' : ''}> Kollision ignorieren (z. B. Teppich)</label>
+      <div class="row"><button data-a="rot">↻ Drehen</button><button data-a="dup">Duplizieren</button><button data-a="del" class="danger">Löschen</button></div>
+      <p class="hint">Abstand zur Wand:<br>links ${round(r.x)} · rechts ${round(W - r.x - r.w)} · oben ${round(r.y)} · unten ${round(L - r.y - r.h)} cm<br>Dicke Linie = Vorderseite</p>`;
+  } else {
+    el.innerHTML = `<h2>${it.kind === 'door' ? 'Tür' : 'Fenster'}</h2>
+      <label>Breite (cm)<input type="number" data-f="len" value="${it.len}" min="30"></label>
+      <div class="row">${it.kind === 'door' ? '<button data-a="hinge">⇄ Scharnier</button>' : ''}<button data-a="del" class="danger">Löschen</button></div>
+      <p class="hint">Zum Verschieben an der Wand ziehen. Du kannst es auch an eine andere Wand ziehen.</p>`;
+  }
+}
+function renderWarn() {
+  const a = analyze();
+  let h = `<div class="stat">Möbel belegen <b>${a.pct} %</b> der Bodenfläche</div>`;
+  h += a.msgs.length ? '<ul>' + a.msgs.map(m => `<li>${esc(m)}</li>`).join('') + '</ul>' : '<p class="ok">✓ Alles passt, nichts überlappt.</p>';
+  $('warn').innerHTML = h;
+}
+function syncRoom() {
+  if (document.activeElement !== $('rw')) $('rw').value = S.room.w;
+  if (document.activeElement !== $('rl')) $('rl').value = S.room.l;
+}
+function render() { renderTabs(); drawSvg(); renderProps(); renderWarn(); syncRoom(); }
+function commit() { save(); render(); }
+
+/* ---------- Aktionen ---------- */
+function rotate(it) {
+  const r = rect(it), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  it.rot = (it.rot + 90) % 360;
+  const n = rect(it); it.x = round(cx - n.w / 2); it.y = round(cy - n.h / 2);
+}
+function addFurn(p) {
+  push();
+  const it = {id:uid(), kind:'furn', name:p.name, w:p.w, d:p.d, rot:0, color:p.color, free:!!p.free,
+    x:round(S.room.w / 2 - p.w / 2), y:round(S.room.l / 2 - p.d / 2)};
+  cur().items.push(it); sel = it.id; commit();
+}
+$('presets').innerHTML = PRESETS.map((p, i) => `<button data-p="${i}"><span class="sw" style="background:${p.color}"></span>${p.name}</button>`).join('');
+$('presets').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) addFurn(PRESETS[+b.dataset.p]); });
+$('addCustom').onclick = () => {
+  const cols = ['#ffadad','#ffd6a5','#fdffb6','#caffbf','#9bf6ff','#a0c4ff','#bdb2ff','#ffc6ff'];
+  addFurn({name:$('cn').value.trim() || 'Möbel', w:Math.max(10, +$('cw').value || 60), d:Math.max(10, +$('cd').value || 60), color:cols[Math.floor(Math.random() * cols.length)]});
+  $('cn').value = '';
+};
+$('addDoor').onclick = () => { push(); const it = {id:uid(), kind:'door', wall:'S', off:Math.max(0, S.room.w - 140), len:90, hinge:false}; cur().items.push(it); sel = it.id; fixWalls(); commit(); };
+$('addWin').onclick = () => { push(); const it = {id:uid(), kind:'window', wall:'N', off:Math.max(0, round(S.room.w / 2 - 60)), len:120}; cur().items.push(it); sel = it.id; fixWalls(); commit(); };
+
+for (const id of ['rw', 'rl']) $(id).addEventListener('change', () => {
+  push();
+  S.room.w = clamp(+$('rw').value || 400, 100, 2000);
+  S.room.l = clamp(+$('rl').value || 350, 100, 2000);
+  fixWalls(); commit();
+});
+for (const [id, k] of [['oSnap','snap'], ['oDims','dims'], ['oLight','light']]) $(id).addEventListener('change', e => { opt[k] = e.target.checked; drawSvg(); });
+
+$('props').addEventListener('change', e => {
+  const f = e.target.dataset.f; if (!f) return;
+  const it = getSel(); if (!it) return; push();
+  let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  if (['w', 'd', 'len'].includes(f)) v = Math.max(10, +v || 10);
+  if (f === 'name') v = String(v).trim() || 'Möbel';
+  it[f] = v; fixWalls(); commit();
+});
+$('props').addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const it = getSel(); if (!it) return; doAction(b.dataset.a, it);
+});
+function doAction(a, it) {
+  push();
+  if (a === 'rot') rotate(it);
+  else if (a === 'hinge') it.hinge = !it.hinge;
+  else if (a === 'del') { cur().items = cur().items.filter(i => i !== it); sel = null; }
+  else if (a === 'dup') { const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.x += 20; c.y += 20; cur().items.push(c); sel = c.id; }
+  commit();
+}
+
+$('tabs').addEventListener('click', e => {
+  const t = e.target.closest('[data-v]');
+  if (t) { S.cur = +t.dataset.v; sel = null; commit(); return; }
+  const b = e.target.closest('[data-va]'); if (!b) return;
+  const a = b.dataset.va, nm = () => String.fromCharCode(65 + S.variants.length % 26);
+  if (a === 'dup') { push(); const c = JSON.parse(JSON.stringify(cur())); c.name = nm(); S.variants.push(c); S.cur = S.variants.length - 1; sel = null; }
+  else if (a === 'new') { push(); const c = JSON.parse(JSON.stringify(cur())); c.name = nm(); c.items = c.items.filter(i => i.kind !== 'furn'); S.variants.push(c); S.cur = S.variants.length - 1; sel = null; }
+  else if (a === 'ren') { const n = prompt('Name der Variante:', cur().name); if (!n) return; push(); cur().name = n.trim().slice(0, 20); }
+  else if (a === 'del') { if (!confirm(`Variante „${cur().name}“ löschen?`)) return; push(); S.variants.splice(S.cur, 1); S.cur = Math.max(0, S.cur - 1); sel = null; }
+  commit();
+});
+
+$('bUndo').onclick = undo;
+$('bExp').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], {type:'application/json'}));
+  a.download = 'zimmer-planer.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('bImp').onclick = () => $('file').click();
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const s = JSON.parse(rd.result);
+      if (!s.room || !Array.isArray(s.variants) || !s.variants.length) throw 0;
+      push(); S = s; S.cur = clamp(S.cur || 0, 0, S.variants.length - 1); sel = null; fixWalls(); commit();
+    } catch (err) { alert('Diese Datei konnte nicht gelesen werden.'); }
+  };
+  rd.readAsText(f); e.target.value = '';
+};
+$('bPng').onclick = () => {
+  const keep = sel; sel = null; drawSvg(true);
+  const vb = svg.viewBox.baseVal, sc = 3;
+  const c = svg.cloneNode(true);
+  c.setAttribute('width', vb.width * sc); c.setAttribute('height', vb.height * sc); c.removeAttribute('style');
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)], {type:'image/svg+xml;charset=utf-8'}));
+  sel = keep; drawSvg();
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement('canvas'); cv.width = vb.width * sc; cv.height = vb.height * sc;
+    const x = cv.getContext('2d'); x.fillStyle = '#e9e4d8'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(img, 0, 0);
+    cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `zimmer-${cur().name}.png`; a.click(); }, 'image/png');
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+};
+
+/* ---------- Ziehen mit Maus / Finger ---------- */
+function pt(e) {
+  const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+  const r = p.matrixTransform(svg.getScreenCTM().inverse()); return {x:r.x, y:r.y};
+}
+svg.addEventListener('pointerdown', e => {
+  const g = e.target.closest('[data-id]');
+  if (!g) { sel = null; drawSvg(); renderProps(); return; }
+  sel = g.dataset.id; const it = getSel(); if (!it) return;
+  const p = pt(e);
+  drag = {it, snap:JSON.stringify(S), moved:false, sx:p.x, sy:p.y, ox:p.x - (it.x || 0), oy:p.y - (it.y || 0)};
+  svg.setPointerCapture(e.pointerId); drawSvg(); renderProps();
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const p = pt(e);
+  if (!drag.moved) { if (Math.hypot(p.x - drag.sx, p.y - drag.sy) < 4) return; drag.moved = true; push(drag.snap); }
+  const it = drag.it, W = S.room.w, L = S.room.l;
+  if (it.kind === 'furn') {
+    const e2 = eff(it); let nx = p.x - drag.ox, ny = p.y - drag.oy;
+    if (opt.snap) {
+      nx = Math.round(nx / 5) * 5; ny = Math.round(ny / 5) * 5;
+      const T = 12;
+      if (Math.abs(nx) < T) nx = 0; else if (Math.abs(nx + e2.w - W) < T) nx = W - e2.w;
+      if (Math.abs(ny) < T) ny = 0; else if (Math.abs(ny + e2.d - L) < T) ny = L - e2.d;
+    }
+    it.x = clamp(round(nx), -100, W + 100 - e2.w); it.y = clamp(round(ny), -100, L + 100 - e2.d);
+  } else {
+    const d = [p.y, L - p.y, p.x, W - p.x], i = d.indexOf(Math.min(...d));
+    it.wall = ['N', 'S', 'W', 'E'][i];
+    const horiz = it.wall === 'N' || it.wall === 'S', wl = horiz ? W : L, pos = horiz ? p.x : p.y;
+    it.len = Math.min(it.len, wl);
+    it.off = clamp(Math.round((pos - it.len / 2) / 5) * 5, 0, Math.max(0, wl - it.len));
+  }
+  drawSvg(); renderWarn();
+});
+const endDrag = () => { if (!drag) return; const m = drag.moved; drag = null; if (m) save(); drawSvg(); renderProps(); };
+svg.addEventListener('pointerup', endDrag);
+svg.addEventListener('pointercancel', endDrag);
+
+document.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const it = sel && getSel();
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+  else if (!it) return;
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); doAction('dup', it); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doAction('del', it); }
+  else if (e.key.toLowerCase() === 'r' && it.kind === 'furn') doAction('rot', it);
+});
+
+render();
+</script>
+</body>
+</html>
